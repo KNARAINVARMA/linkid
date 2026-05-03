@@ -1,0 +1,123 @@
+import { NextResponse } from "next/server";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/lib/auth";
+import prisma from "@/lib/prisma";
+
+import {
+    detectPlatform,
+    normalizeUrl,
+    validatePlatformUrl,
+} from "@/lib/platforms";
+
+import { isValidHttpUrl } from "@/lib/url";
+
+export async function POST(req: Request) {
+    const session = await getServerSession(authOptions);
+
+    if (!session?.user?.email) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const body = await req.json();
+    const rawUrl = body?.url?.trim();
+    const customLabel = body?.label?.trim();
+
+    if (!rawUrl) {
+        return NextResponse.json(
+            { error: "Please enter a URL" },
+            { status: 400 }
+        );
+    }
+
+    if (!isValidHttpUrl(rawUrl)) {
+        return NextResponse.json(
+            { error: "Please enter a valid URL (https://…)" },
+            { status: 400 }
+        );
+    }
+
+    const finalUrl = normalizeUrl(rawUrl);
+    const detectedPlatform = detectPlatform(finalUrl);
+
+    if (!detectedPlatform) {
+        return NextResponse.json(
+            { error: "Unsupported or unknown platform" },
+            { status: 400 }
+        );
+    }
+
+    let finalPlatform: string;
+    let finalLabel: string;
+
+    if (detectedPlatform === "website") {
+        if (!customLabel) {
+            return NextResponse.json(
+                { error: "Please enter a name for this link" },
+                { status: 400 }
+            );
+        }
+
+        finalLabel = customLabel;
+        finalPlatform = customLabel
+            .toLowerCase()
+            .trim()
+            .replace(/\s+/g, "-")
+            .replace(/[^a-z0-9-]/g, "");
+    } else {
+        finalPlatform = detectedPlatform;
+        finalLabel =
+            detectedPlatform.charAt(0).toUpperCase() +
+            detectedPlatform.slice(1);
+    }
+
+    if (!validatePlatformUrl(detectedPlatform, finalUrl)) {
+        return NextResponse.json(
+            { error: "Please enter a valid public link" },
+            { status: 400 }
+        );
+    }
+
+    const user = await prisma.user.findUnique({
+        where: { email: session.user.email },
+    });
+
+    if (!user) {
+        return NextResponse.json(
+            { error: "User not found" },
+            { status: 404 }
+        );
+    }
+
+    const maxOrder = await prisma.link.aggregate({
+        where: { userId: user.id },
+        _max: { order: true },
+    });
+
+    try {
+        const link = await prisma.link.create({
+            data: {
+                userId: user.id,
+                platform: finalPlatform,
+                label: finalLabel,
+                url: finalUrl,
+                order: (maxOrder._max.order ?? 0) + 1,
+            },
+        });
+
+        return NextResponse.json({ link });
+    } catch (err: any) {
+        if (err?.code === "P2002") {
+            return NextResponse.json(
+                { error: `You already added your ${finalLabel} link.` },
+                { status: 409 }
+            );
+        }
+
+        console.error(err);
+
+        return NextResponse.json(
+            { error: "Something went wrong" },
+            { status: 500 }
+        );
+    }
+}

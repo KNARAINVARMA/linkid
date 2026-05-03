@@ -1,0 +1,176 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { signIn } from "next-auth/react";
+import { Eye, EyeOff, Lock, Mail, User } from "lucide-react";
+import { useState } from "react";
+import { FaGithub } from "react-icons/fa";
+import { FcGoogle } from "react-icons/fc";
+
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { getCsrfToken } from "@/lib/csrfClient";
+import { useCsrf } from "@/lib/useCsrf";
+
+import { Navbar } from "../components/Navbar";
+
+export default function RegisterPage() {
+    const router = useRouter();
+    const [loading, setLoading] = useState(false);
+    const [showPassword, setShowPassword] = useState(false);
+    const [password, setPassword] = useState("");
+    const csrfToken = useCsrf();
+
+    const getPasswordError = (value: string) => {
+        if (value.length < 8) return "Must be at least 8 characters";
+        if (!/[A-Z]/.test(value)) return "Must include one uppercase letter";
+        if (!/[a-z]/.test(value)) return "Must include one lowercase letter";
+        if (!/\d/.test(value)) return "Must include one number";
+        if (!/[@$!%*?&]/.test(value)) return "Must include one special character";
+
+        return null;
+    };
+
+    const error = getPasswordError(password);
+
+    async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+        e.preventDefault();
+        setLoading(true);
+
+        const form = e.currentTarget;
+        const requestCsrfToken = csrfToken || await getCsrfToken();
+        const data = {
+            _csrf: requestCsrfToken,
+            email: (form.elements.namedItem("email") as HTMLInputElement).value,
+            name: (form.elements.namedItem("name") as HTMLInputElement).value,
+            password: (form.elements.namedItem("password") as HTMLInputElement).value,
+        };
+
+        const res = await fetch("/api/auth/register", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "x-csrf-token": requestCsrfToken,
+            },
+            body: JSON.stringify(data),
+        });
+
+        setLoading(false);
+
+        if (res.ok) {
+            router.push("/login");
+        } else {
+            alert("Registration failed");
+        }
+    }
+
+    return (
+        <>
+            <Navbar />
+
+            <div className="flex min-h-[calc(100vh-64px)] items-center justify-center px-4">
+                <div className="w-full max-w-md space-y-3 rounded-xl border bg-background p-6 shadow-sm">
+                    <div className="space-y-1 text-center">
+                        <h1 className="text-2xl font-bold">Create your account</h1>
+                        <p className="text-sm text-muted-foreground">
+                            Start building your LinkID
+                        </p>
+                    </div>
+
+                    <div className="space-y-2">
+                        <Button
+                            variant="outline"
+                            className="flex w-full items-center justify-center gap-2"
+                            onClick={() => signIn("google", { callbackUrl: "/dashboard" })}
+                        >
+                            <FcGoogle className="h-5 w-5" />
+                            Continue with Google
+                        </Button>
+
+                        <Button
+                            variant="outline"
+                            className="flex w-full items-center justify-center gap-2"
+                            onClick={() => signIn("github", { callbackUrl: "/dashboard" })}
+                        >
+                            <FaGithub className="h-5 w-5" />
+                            Continue with GitHub
+                        </Button>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                        <div className="h-px w-full bg-border" />
+                        <span className="text-xs text-muted-foreground">OR</span>
+                        <div className="h-px w-full bg-border" />
+                    </div>
+
+                    <form onSubmit={handleSubmit} className="space-y-3">
+                        <input type="hidden" name="_csrf" value={csrfToken} />
+
+                        <div className="relative mb-4 flex items-center">
+                            <User className="absolute left-3 text-gray-400" size={20} />
+                            <Input
+                                name="name"
+                                placeholder="Full name"
+                                required
+                                className="bg-[#1a1a1a] pl-10 border-gray-800 focus:border-purple-500"
+                            />
+                        </div>
+
+                        <div className="relative mb-4 flex items-center">
+                            <Mail className="absolute left-3 text-gray-400" width="20" />
+                            <Input
+                                name="email"
+                                type="email"
+                                placeholder="Email"
+                                required
+                                className="bg-[#1a1a1a] pl-10 border-gray-800 focus:border-purple-500"
+                            />
+                        </div>
+
+                        <div className="relative flex items-center">
+                            <Lock className="absolute left-3 text-gray-400" width="20" />
+                            <Input
+                                name="password"
+                                type={showPassword ? "text" : "password"}
+                                placeholder="Password"
+                                value={password}
+                                onChange={(e) => setPassword(e.target.value)}
+                                required
+                                className={`bg-[#1a1a1a] pl-10 pr-10 border-gray-800 focus:border-purple-500 ${password && error ? "border-red-500" : ""}`}
+                            />
+                            {showPassword ? (
+                                <EyeOff
+                                    onClick={() => setShowPassword((prev) => !prev)}
+                                    className="absolute right-3 cursor-pointer text-gray-400 hover:text-white"
+                                    width="20"
+                                />
+                            ) : (
+                            <Eye
+                                onClick={() => setShowPassword((prev) => !prev)}
+                                className="absolute right-3 cursor-pointer text-gray-400 hover:text-white"
+                                width="20"
+                                />
+                            )}
+                        </div>
+
+                        {password && error && (
+                            <p className="mt-2 text-sm text-red-500">{error}</p>
+                        )}
+
+                        <Button className="w-full" disabled={loading} type="submit">
+                            {loading ? "Creating account..." : "Signup with Email"}
+                        </Button>
+                    </form>
+
+                    <p className="text-center text-sm text-muted-foreground">
+                        Already have an account?{" "}
+                        <Link href="/login" className="font-medium hover:underline">
+                            Login
+                        </Link>
+                    </p>
+                </div>
+            </div>
+        </>
+    );
+}
